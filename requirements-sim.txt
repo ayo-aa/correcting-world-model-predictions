@@ -1,0 +1,16 @@
+absl-py==2.5.1
+cloudpickle==3.1.3
+etils==1.15.0
+Farama-Notifications==0.0.6
+fsspec==2026.9.0
+glfw==2.11.0
+gymnasium==1.4.0
+mujoco==3.16.0
+numpy==2.5.5
+pillow==13.0.0
+PyOpenGL==3.1.10
+PyYAML==6.0.4
+typing_extensions==4.16.0
+websockets==17.4
+zipp==4.1.2
+-e ./vendor/praxis-1-oss/packages/praxis-sim
