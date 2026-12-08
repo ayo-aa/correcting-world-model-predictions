@@ -1,5 +1,5 @@
 .venv/
-assets/
+/assets/
 sample/
 __pycache__/
 vendor/
