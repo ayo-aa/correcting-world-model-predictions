@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# These scheduler defaults target Columbia Insomnia.
+# Override account, partition, and qos for another Slurm cluster.
 #SBATCH --job-name=nndl-physics-check
 #SBATCH --account=edu
 #SBATCH --partition=short
