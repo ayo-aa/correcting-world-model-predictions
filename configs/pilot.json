@@ -1,0 +1,27 @@
+{
+  "study": "explicit-object-state-correction",
+  "stage": "proposed-pilot",
+  "task": "pick_color_block",
+  "model": "praxis-1-droid",
+  "scenes": 20,
+  "candidates_per_scene": 4,
+  "split": "training-only",
+  "event_audit": {
+    "primary": "lift",
+    "lift_height_m": 0.03,
+    "fallback": "bilateral-gripper-contact",
+    "balanced_accuracy_threshold": 0.9,
+    "probability_threshold": 0.5
+  },
+  "post_interval_lift": {
+    "height_m": 0.1,
+    "duration_s": 1.0
+  },
+  "required_checks": [
+    "deterministic-command-replay",
+    "common-candidate-conditioning",
+    "prediction-command-frame-alignment",
+    "visible-positive-and-negative-event-labels",
+    "successful-candidate-coverage"
+  ]
+}
