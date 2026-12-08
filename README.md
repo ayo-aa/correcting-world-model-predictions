@@ -44,10 +44,7 @@ Feedback World Model corrects latent predictions, which encode visual informatio
 
 **We learn numerical state corrections.** A two-layer temporal transformer, a neural network that relates measurements across time, receives the imagined state trajectory, frozen visual features of the observed scene, robot pose, and candidate commands. It predicts additive adjustments, called residuals, to image positions and event confidence scores. A sigmoid converts adjusted confidence scores to probabilities. For candidate $i$ and aligned time $\tau$, corrected positions $\tilde{x}$ and probabilities $\tilde{b}$ learn from executed positions $x$ and binary events $b$ through
 
-$$
-\mathcal{L}=\mathbb{E}_{i,\tau}\!\left[\operatorname{Huber}(\tilde{x}_{i,\tau},x_{i,\tau})+
-\alpha\operatorname{BCE}(\tilde{b}_{i,\tau},b_{i,\tau})\right].\tag{1}
-$$
+<img src="docs/assets/loss-equation.png" width="756" alt="Equation 1. The loss L equals the expectation over candidate i and aligned time tau of Huber(x-tilde at i,tau, x at i,tau) plus alpha times BCE(b-tilde at i,tau, b at i,tau).">
 
 Huber loss penalizes position errors; binary cross-entropy (BCE) penalizes incorrect event probabilities. Each term averages valid labels, and validation scenes determine $\alpha$. A scorer learns terminal success from executed state trajectories and instructions, then stays fixed. Applying that scorer to raw or corrected predictions isolates how state changes alter candidate selection. Execution labels enter training and evaluation; selection uses predicted states.
 
