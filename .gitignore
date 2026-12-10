@@ -5,10 +5,12 @@ __pycache__/
 vendor/
 runs/
 logs/
-data/
+/data/
 *.pyc
 .DS_Store
 .env
 .env.*
 .vscode/
 .runtime/
+.pytest_cache/
+.ruff_cache/
