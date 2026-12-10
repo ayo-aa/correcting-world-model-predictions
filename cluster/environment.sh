@@ -7,7 +7,13 @@ export UV_PYTHON_INSTALL_DIR="$NNDL_ROOT/envs/python"
 export UV_PYTHON_BIN_DIR="$NNDL_ROOT/envs/bin"
 export XDG_CACHE_HOME="$NNDL_ROOT/cache/xdg"
 export HF_HOME="$NNDL_ROOT/cache/huggingface"
-export PRAXIS_SIM_CACHE="$NNDL_SOURCE_DIR/assets"
+if [[ -z ${PRAXIS_SIM_CACHE:-} ]]; then
+  if [[ -d $NNDL_ROOT/source/assets ]]; then
+    export PRAXIS_SIM_CACHE="$NNDL_ROOT/source/assets"
+  else
+    export PRAXIS_SIM_CACHE="$NNDL_SOURCE_DIR/assets"
+  fi
+fi
 export TMPDIR="$NNDL_ROOT/cache/tmp"
 export PYTHONDONTWRITEBYTECODE=1
 unset PYTHONPATH PYTHONHOME VIRTUAL_ENV CONDA_PREFIX
