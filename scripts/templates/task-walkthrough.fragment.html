@@ -1,0 +1,125 @@
+<section id="nndl-command-walkthrough" aria-label="Scripted development control">
+  <header>
+    <h2>Scripted development control</h2>
+    <div class="text-muted text-small">Observed simulator · Exterior camera · Scene seed 0</div>
+  </header>
+  <div class="viz-controls">
+    <label class="form-label">Task
+      <select class="form-select" data-part="task">
+        <option value="lift">Lift the block</option>
+        <option value="push">Push the block</option>
+        <option value="drawer">Open the drawer</option>
+      </select>
+    </label>
+  </div>
+  <figure>
+    <div class="image-box">
+      <img data-part="image" width="512" height="288" alt="">
+      <svg class="point-layer" viewBox="0 0 512 288" aria-hidden="true">
+        <g data-part="point">
+          <circle class="outer-ring" r="8"></circle>
+          <circle class="inner-ring" r="5"></circle>
+        </g>
+      </svg>
+    </div>
+    <figcaption class="viz-row text-small">
+      <span data-part="target"></span><span class="text-muted" data-part="visibility"></span>
+    </figcaption>
+  </figure>
+  <div class="step-control">
+    <label class="form-label" for="nndl-step-control">Observation <span class="tabular-nums" data-part="step"></span></label>
+    <div class="steps-row">
+      <button class="btn" type="button" data-part="back">Back</button>
+      <input class="form-range" id="nndl-step-control" type="range" min="0" max="8" value="0" step="1">
+      <button class="btn" type="button" data-part="next">Next</button>
+    </div>
+  </div>
+  <div class="readout" aria-live="polite" aria-atomic="true">
+    <h3 data-part="phase"></h3>
+    <div class="text-muted tabular-nums" data-part="time"></div>
+    <table class="table table-sm" aria-label="Command and task measurements">
+      <tbody>
+        <tr><th scope="row">Commanded hand position</th><td class="tabular-nums" data-part="position"></td></tr>
+        <tr><th scope="row">Gripper command</th><td data-part="grip"></td></tr>
+        <tr><th scope="row" data-part="metricLabel"></th><td class="tabular-nums" data-part="metric"></td></tr>
+        <tr><th scope="row">Robot–target contact</th><td data-part="contact"></td></tr>
+        <tr><th scope="row">Task outcome</th><td data-part="outcome"></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+<style>
+#nndl-command-walkthrough{display:grid;gap:calc(var(--font-size-base) * .75)}
+#nndl-command-walkthrough header{padding-inline-end:95px}
+#nndl-command-walkthrough figure{margin:0}
+#nndl-command-walkthrough .image-box{position:relative;aspect-ratio:16/9}
+#nndl-command-walkthrough .image-box img,#nndl-command-walkthrough .point-layer{display:block;width:100%;height:100%}
+#nndl-command-walkthrough .point-layer{position:absolute;inset:0;pointer-events:none;fill:none}
+#nndl-command-walkthrough .outer-ring{stroke:var(--background);stroke-width:2}
+#nndl-command-walkthrough .inner-ring{stroke:var(--viz-series-1);stroke-width:2}
+#nndl-command-walkthrough figcaption{margin-top:calc(var(--font-size-base) * .25)}
+#nndl-command-walkthrough .steps-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:calc(var(--font-size-base) * .65)}
+#nndl-command-walkthrough .readout{display:grid;gap:calc(var(--font-size-base) * .3)}
+#nndl-command-walkthrough th{width:42%;text-align:start;font-weight:500}
+@media(max-width:400px){#nndl-command-walkthrough header{padding-inline-end:0}}
+</style>
+<script type="application/json" id="nndl-command-data">WALKTHROUGH_OBSERVATIONS</script>
+<script>
+(() => {
+  const root = document.getElementById('nndl-command-walkthrough');
+  const data = JSON.parse(document.getElementById('nndl-command-data').textContent);
+  const part = name => root.querySelector('[data-part="' + name + '"]');
+  const slider = root.querySelector('#nndl-step-control');
+  const select = part('task');
+  let task = 'lift', step = 0;
+  function cm(value) { return (Math.abs(value) < .00005 ? 0 : value * 100).toFixed(2) + ' cm'; }
+  function display() {
+    const meta = data[task], frame = meta.frames[step], count = meta.frames.length;
+    const before = frame.kind === 'start', end = frame.kind === 'end';
+    const phase = before ? 'Before command 1' : end ? 'After the fixed continuation' : 'After scripted command ' + frame.command + ' of 21';
+    select.value = task;
+    slider.max = count - 1;
+    slider.value = step;
+    slider.setAttribute('aria-valuetext', phase + ', ' + frame.time.toFixed(2) + ' seconds');
+    part('step').textContent = (step + 1) + ' of ' + count;
+    part('back').disabled = step === 0;
+    part('next').disabled = step === count - 1;
+    part('phase').textContent = phase;
+    const image = part('image');
+    image.src = 'data:image/webp;base64,' + frame.image;
+    image.alt = meta.prompt + ' ' + phase + '. The circle marks the projected ' + meta.landmark + '.';
+    part('point').setAttribute('transform','translate(' + frame.uv.join(' ') + ')');
+    part('point').style.strokeDasharray = frame.visible ? '' : '2 2';
+    part('target').textContent = 'Circle · ' + meta.landmark;
+    part('visibility').textContent = frame.visible ? 'Visible' : 'Occluded · projected position';
+    part('time').textContent = before ? 'Staged start · 0.00 s' : (end ? 'Fixed continuation' : 'Command interval') +
+      ' · ' + frame.beforeTime.toFixed(2) + '–' + frame.time.toFixed(2) + ' s';
+    part('position').textContent = before ? 'Awaiting command 1' : end ? meta.continuation :
+      'X ' + cm(frame.xyz[0]) + ' · Y ' + cm(frame.xyz[1]) + ' · Z ' + cm(frame.xyz[2]);
+    part('grip').textContent = before ? 'Staged ' + (frame.grip ? 'closed' : 'open') :
+      (frame.grip ? '1 · Close' : '0 · Open') + (end ? ' · Held' : '');
+    part('metricLabel').textContent = meta.metric;
+    part('metric').textContent = before ? cm(frame.value) : cm(frame.beforeValue) + ' → ' + cm(frame.value) + ' (before → after)';
+    part('contact').textContent = frame.contact ? 'Yes at this observation' : (frame.contactEver ? 'Earlier contact · clear at this observation' : 'No contact recorded yet');
+    part('outcome').textContent = end ? (meta.success ? 'Passed · ' : 'Failed · ') + meta.rule : 'Pending continuation';
+  }
+  function remember() {
+    window.openai?.setWidgetState?.({modelContent:{task:task, observation:step + 1}, privateContent:null})?.catch(() => {});
+  }
+  function restore(state) {
+    const saved = state?.modelContent;
+    if (!saved || !Object.hasOwn(data,saved.task) || !Number.isInteger(saved.observation)) return;
+    task = saved.task;
+    step = Math.max(0,Math.min(data[task].frames.length - 1,saved.observation - 1));
+    display();
+  }
+  function move(value) {step = value; display(); remember();}
+  select.addEventListener('change', () => {task = select.value; move(0);});
+  slider.addEventListener('input', () => move(Number(slider.value)));
+  part('back').addEventListener('click', () => move(Math.max(0,step - 1)));
+  part('next').addEventListener('click', () => move(Math.min(data[task].frames.length - 1,step + 1)));
+  window.addEventListener('openai:set_globals', e => restore(e.detail?.globals?.widgetState));
+  display();
+  restore(window.openai?.widgetState);
+})();
+</script>
