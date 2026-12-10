@@ -1,0 +1,39 @@
+{
+  "study_mode": "autonomous_initial",
+  "protocol_status": "locked",
+  "wait_for_evidence": false,
+  "allocation_basis": "The 128 training attempts per fit set an operational maximum. Source validation selects the checkpoint. The 32 test families per task have no established power estimate.",
+  "protocol": {
+    "train_attempts": 128,
+    "batch_size": 2,
+    "validate_after": [0, 4, 8, 16, 32, 64],
+    "validation_per_task": 8,
+    "test_per_task": 32,
+    "train_seed_start": 0,
+    "validation_seed_start": 10000,
+    "test_seed_start": 20000,
+    "width": 64,
+    "optimizer": {"name": "AdamW", "lr": 0.001, "weight_decay": 0.0},
+    "motion_cutpoints_cm": [],
+    "bootstrap_seed": 0
+  },
+  "native_backend": {
+    "forecast_phase": "pre",
+    "fixture_variant": "standard",
+    "tracker_iterations": 6,
+    "tracker_support_grid": 6,
+    "source_audit_per_task": 16,
+    "outcome_rules": {
+      "lift_primary": "praxis-pick-color-block",
+      "lift_height": 0.03,
+      "raise_distance": 0.10,
+      "goal_radius": 0.03,
+      "goal_hold_s": 0.25,
+      "settling_s": 0.50,
+      "drawer_rule": "final-hold-inclusive",
+      "drawer_extension": 0.05,
+      "drawer_hold_s": 0.25,
+      "source_travel_tolerance": 0.00001
+    }
+  }
+}
