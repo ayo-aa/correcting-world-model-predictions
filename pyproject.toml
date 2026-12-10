@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nndl-world-model-research"
+version = "0.1.0"
+description = "Task-transfer experiments for physical forecast correction in frozen Praxis"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2.0,<3"]
+
+[project.optional-dependencies]
+sim = ["mujoco>=3.16,<3.17", "scipy>=1.15", "gymnasium>=1.1,<2", "PyYAML>=6", "pillow>=10", "PyOpenGL>=3.1"]
+correction = ["torch>=2.13,<2.14"]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["nndl_research*"]
+
+[tool.setuptools.package-data]
+nndl_research = ["tracker_spec.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+

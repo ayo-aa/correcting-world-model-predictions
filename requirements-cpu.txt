@@ -1,0 +1,12 @@
+# CPU development versions. The cluster keeps its CUDA-specific PyTorch build.
+numpy==2.2.6
+scipy==1.15.3
+mujoco==3.16.0
+torch==2.13.0
+pillow==10.4.0
+gymnasium==1.4.0
+PyYAML==6.0.4
+PyOpenGL==3.1.10
+pytest==9.2.0
+-e ./vendor/praxis-1-oss/packages/praxis-sim
+-e .
