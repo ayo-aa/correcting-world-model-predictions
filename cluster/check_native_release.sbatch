@@ -3,7 +3,7 @@
 set -euo pipefail
 : "${SLURM_JOB_ID:?Submit this check to a compute node.}"
 : "${NNDL_RELEASE_SHA:?Supply the audited release manifest SHA256.}"
-export NNDL_ROOT="${NNDL_ROOT:-/insomnia001/depts/edu/users/aa5886/nndl-world-models}"
+export NNDL_ROOT="${NNDL_ROOT:-${SLURM_SUBMIT_DIR:-$PWD}}"
 release="${NNDL_SOURCE:-$NNDL_ROOT/releases/native-study-20261209}"
 command -v apptainer >/dev/null || module load apptainer
 exec apptainer exec --cleanenv --bind "$NNDL_ROOT:$NNDL_ROOT" --pwd "$release" \

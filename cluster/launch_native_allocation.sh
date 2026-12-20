@@ -2,7 +2,7 @@
 # Run the shared research schedule in an existing Slurm allocation.
 set -euo pipefail
 : "${SLURM_JOB_ID:?Run within the authorized GPU allocation.}"
-export NNDL_ROOT="${NNDL_ROOT:-/insomnia001/depts/edu/users/aa5886/nndl-world-models}"
+export NNDL_ROOT="${NNDL_ROOT:-${SLURM_SUBMIT_DIR:-$PWD}}"
 export NNDL_SOURCE
 NNDL_SOURCE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 case "$SLURM_JOB_ID" in

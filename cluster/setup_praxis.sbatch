@@ -9,7 +9,7 @@
 
 set -euo pipefail
 : "${SLURM_JOB_ID:?Submit this job with sbatch.}"
-export NNDL_ROOT="${NNDL_ROOT:-/insomnia001/depts/edu/users/aa5886/nndl-world-models}"
+export NNDL_ROOT="${NNDL_ROOT:-${SLURM_SUBMIT_DIR:-$PWD}}"
 source "$NNDL_ROOT/source/cluster/environment.sh"
 mode="${1:-setup}"
 if (( $# )); then shift; fi
