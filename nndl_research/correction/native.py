@@ -97,6 +97,33 @@ def _checkpoint_residual(forward):
     return wrapped
 
 
+class _SavedActivations:
+    """Preserve decoder boundaries on their original device up to a byte limit."""
+
+    def __init__(self, limit):
+        if not isinstance(limit, int) or limit < 0:
+            raise ValueError("The decoder retention limit must be nonnegative bytes")
+        self.limit = limit
+        self.kept = self.offloaded = 0
+
+    def pack(self, tensor):
+        size = tensor.numel() * tensor.element_size()
+        if size <= self.limit - self.kept:
+            # A view into the decoder's time cache may share mutable storage.
+            # Copy only the logical tensor and keep no reference to its graph.
+            value = tensor.detach().clone(memory_format=torch.contiguous_format)
+            self.kept += size
+        else:
+            value = tensor.detach().to("cpu", copy=True, memory_format=torch.contiguous_format)
+            self.offloaded += size
+        return tensor.device, value
+
+    @staticmethod
+    def unpack(saved):
+        device, tensor = saved
+        return tensor.to(device)
+
+
 @contextmanager
 def _decoder_memory(vae):
     """Bound the split pilot's video graph while preserving cross-frame gradients."""
@@ -109,10 +136,17 @@ def _decoder_memory(vae):
         for block in vae.decoder.modules():
             if isinstance(block, ResidualBlock):
                 stack.enter_context(patch.object(block, "forward", _checkpoint_residual(block.forward)))
-        # Move saved boundaries to host RAM. Each backward step reconstructs
-        # just the residual it needs. The sampler and its weights stay on GPUs.
-        with torch.autograd.graph.save_on_cpu(pin_memory=False):
-            yield
+        limit = getattr(vae, "nndl_decoder_device_bytes", 0)
+        if limit:
+            store = _SavedActivations(limit)
+            with torch.autograd.graph.saved_tensors_hooks(store.pack, store.unpack):
+                yield
+            if store.kept or store.offloaded:
+                print(f"Decoder tensors: {store.kept} resident bytes, "
+                      f"{store.offloaded} bytes sent to CPU", flush=True)
+        else:
+            with torch.autograd.graph.save_on_cpu(pin_memory=False):
+                yield
 
 
 def decode_native_rgb(vae, latent, cleans, *, action_rows, commands):

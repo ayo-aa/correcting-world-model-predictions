@@ -56,7 +56,14 @@ class NativeEngine:
         pipe = self.runtime.policy.pipe
         if count in (1, 2):
             pipe.vae.nndl_checkpoint_decoder = True
-            pipe.policy.nndl_placement["decoder_memory"] = "checkpoint-causal-residuals-cpu-v1"
+            # A single 95 GiB RTX card can hold more decoder activations.
+            # Each source contributes a separate backward call and frees its graph.
+            large_card = count == 1 and torch.cuda.get_device_properties(0).total_memory >= 94 * 1024**3
+            pipe.vae.nndl_decoder_device_bytes = 14 * 1024**3 if large_card else 0
+            pipe.policy.nndl_placement["decoder_memory"] = (
+                "checkpoint-causal-residuals-14GiB-v1" if large_card
+                else "checkpoint-causal-residuals-cpu-v1"
+            )
             _progress("decoder_memory", method=pipe.policy.nndl_placement["decoder_memory"])
         pipe.text.model.requires_grad_(False).eval()
         self.frozen = (pipe.policy, pipe.vae, pipe.text.model, self.bridge.tracker)
