@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import time
 from pathlib import Path
@@ -40,13 +39,19 @@ def examples(train, query, rows, support, w, a):
     return prior, proposal, goals
 
 
-def score_training_step(model, train, rows, support, w, a):
-    # Evaluate the same new commands in the sampled and nominal conditions.
+def calibration(model, prior, setting):
+    if hasattr(model, "privileged_memory"):
+        return model.privileged_memory(setting)
+    return model.observe(*prior)
+
+
+def score_training_step(model, train, rows, support, w, a, second=None):
+    # Evaluate the same new commands in two physical conditions.
     # Each prediction has access to exactly one executed support trajectory.
     rows, support, a = (torch.cat((z,z)) for z in (rows, support, a))
-    w = torch.cat((w, torch.zeros_like(w)))
+    w = torch.cat((w, torch.zeros_like(w) if second is None else second))
     prior, x, y = examples(train, train, rows, support, w, a)
-    memory = model.observe(*prior)
+    memory = calibration(model, prior, w)
     pred = model(x, expand_memory(memory))
     vals = losses(pred, y, x[4])
     err = (pred[1]-y[1]).reshape(2, -1, 4, H, K, 3)
@@ -75,7 +80,7 @@ def validate(model, train, validation, plan):
     for start in range(0, len(plan[0]), 32):
         idx = [v[start:start+32] for v in plan]
         prior, x, y = examples(train, validation, *idx)
-        z = expand_memory(model.observe(*prior))
+        z = expand_memory(calibration(model, prior, idx[2]))
         pred = model(x, z)
         score = objective(losses(pred, y, x[4]))
         hand, obj, event = pred
@@ -105,7 +110,7 @@ def record(folder, obj):
     print(line, flush=True)
 
 
-def train(args):
+def train(args, factory=PhysicalGRU, variant="gru", extra_files=(), sampler=train_samples):
     start = time.monotonic()
     device = torch.device(args.device)
     if device.type == "cuda":
@@ -119,12 +124,13 @@ def train(args):
     valid = Bank([args.panel], {"validation"}, device)
     assert not set(data.tasks).intersection(valid.tasks)
     plan = validation_plan(data, valid)
-    sample = train_samples(data, args.seed, args.steps, args.batch)
-    model = PhysicalGRU(args.width).to(device)
+    sample = sampler(data, args.seed, args.steps, args.batch)
+    model = factory(args.width).to(device)
     optim = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=.001)
     lr = torch.optim.lr_scheduler.CosineAnnealingLR(optim, T_max=args.steps, eta_min=.00006)
     names = ["physical_gru.py","transition_panel.py","train_feedback.py","response_design.py","collect_response.py"]
-    setup = dict(device=str(device), platform=torch.cuda.get_device_name(0) if device.type=="cuda" else "cpu",
+    names.extend(extra_files)
+    setup = dict(variant=variant, device=str(device), platform=torch.cuda.get_device_name(0) if device.type=="cuda" else "cpu",
                  torch=str(torch.__version__), seed=args.seed, train=len(data.meta), validation=len(valid.meta),
                  train_tasks=data.names.tolist(), validation_tasks=valid.names.tolist(),
                  parameters=sum(v.numel() for v in model.parameters()), width=args.width,
@@ -163,7 +169,7 @@ def train(args):
     print(result, flush=True)
 
 
-if __name__ == "__main__":
+def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("panel", type=Path)
     p.add_argument("output", type=Path)
@@ -176,4 +182,8 @@ if __name__ == "__main__":
     p.add_argument("--batch", type=int, default=24)
     p.add_argument("--lr", type=float, default=.002)
     p.add_argument("--threads", type=int, default=2)
-    train(p.parse_args())
+    return p
+
+
+if __name__ == "__main__":
+    train(parser().parse_args())
