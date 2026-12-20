@@ -11,7 +11,8 @@ from torch import Tensor
 
 from nndl_research.data import SOURCES, claim_training_batch, validate_cohort
 from .checkpoint import adapter_identity, save_adapter
-from .loss import SceneTrajectory, source_balanced_loss
+from .loss import SceneTrajectory, source_balanced_loss, whole_frame_rgb_loss
+from .gradient_trace import report
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class UpdateResult:
     updated: bool
     revision: int
     adapter_identity: str
+    objective: str = "trajectory"
 
 
 def _match(record, output, tolerances):
@@ -65,8 +67,17 @@ def _match(record, output, tolerances):
             raise ValueError(f"replay mismatch for {field}: max absolute error {difference:g}")
 
 
+def scaled_gradients(value, params, loss_scale):
+    """Preserve small derivatives in the native FP16 decoder and unscale before Adam."""
+    if not isfinite(loss_scale) or loss_scale < 1:
+        raise ValueError("Loss scale must be finite and at least one")
+    raw = torch.autograd.grad(value * loss_scale, params)
+    return tuple(g / loss_scale for g in raw)
+
+
 def train_fresh_batch(*, adapter, optimizer, records, assignments, regime, revision,
-                      backbone_id, ledger, checkpoint, replay, tolerances=ReplayTolerances()):
+                      backbone_id, ledger, checkpoint, replay, tolerances=ReplayTolerances(),
+                      diagnostic_forecast=None, loss_scale=1.0):
     """Replay each generated record using replay(record, adapter), then consume the allocation."""
     records = validate_cohort(records, assignments, regime=regime, split="train")
     if not records:
@@ -109,9 +120,33 @@ def train_fresh_batch(*, adapter, optimizer, records, assignments, regime, revis
         visible_frames += part.visible_frames
         if part.visible_frames:
             # The CUDA replay graph of one native scene can occupy most of a device.
-            for accumulated, grad in zip(gradients, torch.autograd.grad(part.value, params), strict=True):
+            for (name, _), accumulated, grad in zip(adapter.named_parameters(), gradients,
+                    scaled_gradients(part.value, params, loss_scale), strict=True):
+                report(name, grad, task=task, visible=part.visible_frames,
+                       loss=float(part.value.detach()), objective="trajectory")
                 accumulated.add_(grad, alpha=weight)
         del scene, part, positions
+    objective = "trajectory"
+    if visible_frames and diagnostic_forecast is not None and not any(g.count_nonzero() for g in gradients):
+        # No step or ledger entry has occurred. This separate engineering control
+        # checks the video path without propagating through the tracker.
+        if any(r.metadata["generation_status"] == "failed" for r in records):
+            raise RuntimeError("RGB control requires every recorded forecast")
+        objective = "rgb_control_after_zero_trajectory_gradient"
+        print("Zero trajectory gradient. Testing the separate RGB control.", flush=True)
+        values.clear()
+        for record in records:
+            task = record.metadata["task"]
+            rgb = diagnostic_forecast(record, adapter).exterior
+            part = whole_frame_rgb_loss([(record, rgb)], {"lift":"L", "push":"P"}[task])
+            weight = 1.0 / (len(task_counts) * task_counts[task])
+            values.append(float(part.value.detach()) * weight)
+            for (name, _), accumulated, grad in zip(adapter.named_parameters(), gradients,
+                    scaled_gradients(part.value, params, loss_scale), strict=True):
+                report(name, grad, task=task, aligned=part.aligned_frames,
+                       loss=float(part.value.detach()), objective=objective)
+                accumulated.add_(grad, alpha=weight)
+            del part, rgb
     value = fsum(values)
     if not isfinite(value):
         raise ValueError("nonfinite source loss")
@@ -122,6 +157,8 @@ def train_fresh_batch(*, adapter, optimizer, records, assignments, regime, revis
             raise FileNotFoundError(Path(checkpoint).parent)
         if any(not g.isfinite().all() for g in gradients):
             raise ValueError("nonfinite adapter gradient")
+        if diagnostic_forecast is not None and not any(g.count_nonzero() for g in gradients):
+            raise RuntimeError("Both trajectory and RGB control gradients are zero before optimizer.step")
     claim_training_batch(ledger, records, assignments, regime=regime, revision=collection_id)
     optimizer.zero_grad(set_to_none=True)
     if not visible_frames:
@@ -142,4 +179,4 @@ def train_fresh_batch(*, adapter, optimizer, records, assignments, regime, revis
         optimizer.load_state_dict(original_optimizer)
         optimizer.zero_grad(set_to_none=True)
         raise
-    return UpdateResult(len(records), visible_frames, value, True, revision + 1, next_identity)
+    return UpdateResult(len(records), visible_frames, value, True, revision + 1, next_identity, objective)
