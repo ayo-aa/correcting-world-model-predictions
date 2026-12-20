@@ -20,7 +20,7 @@ from bounded_stats import Paired
 COMPARISONS=(
     ("learned","replaced"),("learned","local"),("learned","scales"),("learned","wait"),
     ("learned","wait001"),("learned","original"),("learned","learned_fixed"),
-    ("local","local_fixed"),("local","wait"),("scales","scales_fixed"),
+    ("local","local_fixed"),("local","wait"),("local","original"),("scales","scales_fixed"),
     ("learned_fixed","local_fixed"),("learned_fixed","replaced_fixed"),
     ("learned_fixed","scales_fixed"),("learned_fixed","wait"),("learned_fixed","wait001"),
     ("scales","local"),("scales_fixed","local_fixed"),("wait","wait001"),("wait","original"))
@@ -93,6 +93,8 @@ def run(base,out):
     print("Valid branches",info["executions"],flush=True)
     scores=summarize(arrays)
     info.update(format="bounded-task-results-v2",effects=scores,methods=METHODS,
+                fields=dict(off_table="Simulator failure flag, including distractor failures",
+                            command_clipped="Fraction of commands with a joint exceeding a control limit"),
                 analysis=sha(Path(__file__)),statistics=sha(Path(__file__).with_name("bounded_stats.py")))
     with out.open("x") as f:
         json.dump(info,f,indent=2,sort_keys=True,allow_nan=False)
