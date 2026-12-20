@@ -1,12 +1,13 @@
 """Integration with the eager, single-window encoder in the pinned Praxis source."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import hashlib
 import importlib.util
 from pathlib import Path
 from unittest.mock import patch
 
 import torch
+from torch.utils.checkpoint import checkpoint
 
 from .adapter import ResidualCorrector
 
@@ -72,6 +73,82 @@ def replay_native_latents(policy, adapter, *, text, text_uncond, anchor, cleans,
                       ctx_cache=False, overlap_expert=False, pair_cfg=False, skip_last_video=False)
 
 
+def _checkpoint_residual(forward):
+    """Recompute one pinned Wan decoder residual with its original causal inputs."""
+    def wrapped(x, caches):
+        # Each residual consumes exactly two time caches. The decoder mutates the
+        # global cache on every chunk, so backward needs an independent cursor.
+        cache_type = type(caches)
+        start = caches.index
+
+        def run(value, first, second):
+            local = cache_type(2)
+            local.items[:] = [first, second]
+            result = forward(value, local)
+            if local.index != 2:
+                raise RuntimeError("Unexpected Praxis residual cache layout")
+            return result, *local.items
+
+        result, *updated = checkpoint(run, x, *caches.items[start:start + 2],
+                                      use_reentrant=False)
+        caches.items[start:start + 2] = updated
+        caches.index += 2
+        return result
+    return wrapped
+
+
+class _SavedActivations:
+    """Preserve decoder boundaries on their original device up to a byte limit."""
+
+    def __init__(self, limit):
+        if not isinstance(limit, int) or limit < 0:
+            raise ValueError("The decoder retention limit must be nonnegative bytes")
+        self.limit = limit
+        self.kept = self.offloaded = 0
+
+    def pack(self, tensor):
+        size = tensor.numel() * tensor.element_size()
+        if size <= self.limit - self.kept:
+            # A view into the decoder's time cache may share mutable storage.
+            # Copy only the logical tensor and keep no reference to its graph.
+            value = tensor.detach().clone(memory_format=torch.contiguous_format)
+            self.kept += size
+        else:
+            value = tensor.detach().to("cpu", copy=True, memory_format=torch.contiguous_format)
+            self.offloaded += size
+        return tensor.device, value
+
+    @staticmethod
+    def unpack(saved):
+        device, tensor = saved
+        return tensor.to(device)
+
+
+@contextmanager
+def _decoder_memory(vae):
+    """Bound the split pilot's video graph while preserving cross-frame gradients."""
+    if not getattr(vae, "nndl_checkpoint_decoder", False):
+        yield
+        return
+    from praxis.vae import ResidualBlock
+
+    with ExitStack() as stack:
+        for block in vae.decoder.modules():
+            if isinstance(block, ResidualBlock):
+                stack.enter_context(patch.object(block, "forward", _checkpoint_residual(block.forward)))
+        limit = getattr(vae, "nndl_decoder_device_bytes", 0)
+        if limit:
+            store = _SavedActivations(limit)
+            with torch.autograd.graph.saved_tensors_hooks(store.pack, store.unpack):
+                yield
+            if store.kept or store.offloaded:
+                print(f"Decoder tensors: {store.kept} resident bytes, "
+                      f"{store.offloaded} bytes sent to CPU", flush=True)
+        else:
+            with torch.autograd.graph.save_on_cpu(pin_memory=False):
+                yield
+
+
 def decode_native_rgb(vae, latent, cleans, *, action_rows, commands):
     """Return [T,3,H,W] floating RGB in [0,1] on the native command clock."""
     if torch.is_inference_mode_enabled() or any(p.requires_grad for p in vae.parameters()):
@@ -84,7 +161,8 @@ def decode_native_rgb(vae, latent, cleans, *, action_rows, commands):
         if cleans:
             latent = torch.cat([*(z.to(latent.device) for z in cleans),
                                 latent.to(cleans[0].dtype)], dim=2)
-        unit = type(vae).decode_unit.__wrapped__(vae, latent)
+        with _decoder_memory(vae):
+            unit = type(vae).decode_unit.__wrapped__(vae, latent)
         frames = unit[0].permute(1, 0, 2, 3).float().mul(0.5).add(0.5).clamp(0, 1)
         if frames.shape[0] < action_rows:
             raise ValueError("decoded video has fewer frames than action rows")

@@ -19,7 +19,7 @@ Measure inference and backward peak memory separately on the allocated device. T
 
 1. Hydrate and synchronize the research package, scripts and assets to the existing cluster source directory.
 
-   The cluster root is `/insomnia001/depts/edu/users/aa5886/nndl-world-models`. Its source directory is `source`. Preserve upstream commit `2042edf6f5512294f9242636ee1ce235153b96f0`. Verify file contents after transfer. Local iCloud placeholders can report a file size while returning empty content. Preserve the cluster's existing `cluster/environment.sh` until its local contents are readable and compared.
+   Set `NNDL_ROOT` to your project directory before submission. The launchers default to the Slurm submission directory. Its source directory is `source`. Preserve upstream commit `2042edf6f5512294f9242636ee1ce235153b96f0`. Verify file contents after transfer. Local iCloud placeholders can report a file size while returning empty content. Preserve the cluster's existing `cluster/environment.sh` until its local contents are readable and compared.
 
 2. Record immutable identifiers for the DROID weights, VAE, text encoder and research source.
 
@@ -34,7 +34,7 @@ Measure inference and backward peak memory separately on the allocated device. T
 1. Inside the GPU allocation, set the project location and check the runtime.
 
    ```sh
-   export NNDL_ROOT=/insomnia001/depts/edu/users/aa5886/nndl-world-models
+   export NNDL_ROOT="$PWD"
    cd "$NNDL_ROOT/source"
    bash cluster/setup_praxis.sbatch preflight
    ```

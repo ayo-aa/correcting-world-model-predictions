@@ -36,7 +36,10 @@ class NativeEngine:
         self.devices = [f"cuda:{i}" for i in range(count)]
         self.device = self.devices[0]
         from .correction.distributed import sharded_policy_loading
-        placement = sharded_policy_loading(self.devices)
+        # On two 48 GiB cards the primary also decodes video and runs CoTracker.
+        # Allow for the resident assets plus workspace when assigning frozen FFNs.
+        split = count == 2
+        placement = sharded_policy_loading(self.devices, primary_reserve=(18 if split else 6) * 1024 ** 3)
         spec = json.loads(Path(__file__).with_name("tracker_spec.json").read_text())
         tracker_id = "cotracker3:" + hashlib.sha256(json.dumps(dict(source=spec["source_commit"],
                       weights=spec["checkpoint_sha256"], iterations=6, support_grid=6,
@@ -51,6 +54,17 @@ class NativeEngine:
         self.feature_dim = self.runtime.context["feature_dim"]
         self.cfg = cfg
         pipe = self.runtime.policy.pipe
+        if count in (1, 2):
+            pipe.vae.nndl_checkpoint_decoder = True
+            # A single 95 GiB RTX card can hold more decoder activations.
+            # Each source contributes a separate backward call and frees its graph.
+            large_card = count == 1 and torch.cuda.get_device_properties(0).total_memory >= 94 * 1024**3
+            pipe.vae.nndl_decoder_device_bytes = 14 * 1024**3 if large_card else 0
+            pipe.policy.nndl_placement["decoder_memory"] = (
+                "checkpoint-causal-residuals-14GiB-v1" if large_card
+                else "checkpoint-causal-residuals-cpu-v1"
+            )
+            _progress("decoder_memory", method=pipe.policy.nndl_placement["decoder_memory"])
         pipe.text.model.requires_grad_(False).eval()
         self.frozen = (pipe.policy, pipe.vae, pipe.text.model, self.bridge.tracker)
         self.versions = [(p,p._version) for module in self.frozen for p in module.parameters()]
@@ -252,7 +266,7 @@ def run_pilot(cfg, run_dir, engine_factory=NativeEngine, pause=lambda:None):
                     records.append(record)
                 gradient_norms = []
                 def capture_grad(g):
-                    gradient_norms.append(float(g.detach().float().norm()))
+                    gradient_norms.append(float(g.detach().double().norm()) / cfg.get("loss_scale", 1.0))
                 hooks=[p.register_hook(capture_grad) for p in adapter.parameters()]
                 def update(stage):
                     ledger=stage/"consumed.sqlite"
@@ -261,15 +275,26 @@ def run_pilot(cfg, run_dir, engine_factory=NativeEngine, pause=lambda:None):
                     result=train_fresh_batch(adapter=adapter,optimizer=optimizer,records=records,
                               assignments={s["family_id"]:"train" for s in starts},regime="LP",revision=revision,
                               backbone_id=engine.backbone_id,ledger=ledger,checkpoint=stage/"adapter.pt",
-                              replay=engine.replay)
-                    if not result.updated or not gradient_norms or max(gradient_norms)<=0 or not np.isfinite(gradient_norms).all():
-                        raise RuntimeError("Source batch requires visible labels and finite nonzero adapter gradients")
+                              replay=engine.replay,
+                              loss_scale=cfg.get("loss_scale", 1.0),
+                              diagnostic_forecast=engine.bridge.forecast if cfg.get("rgb_control",False) else None)
+                    _progress("update_attempt", objective=result.objective, loss=result.loss,
+                              visible=result.visible_frames, updated=result.updated, gradients=gradient_norms)
+                    if not result.updated or not result.visible_frames:
+                        raise RuntimeError("No visible trajectory labels for the source update")
+                    if not gradient_norms:
+                        raise RuntimeError("No adapter parameter gradient hooks ran")
+                    if not np.isfinite(gradient_norms).all():
+                        raise RuntimeError("Nonfinite adapter gradient norm")
+                    if max(gradient_norms)<=0:
+                        raise RuntimeError("Every adapter gradient is zero")
                     change=max(float((p.detach().cpu()-before[k]).abs().max()) for k,p in adapter.named_parameters())
                     if change == 0:
                         raise RuntimeError("Optimizer left all adapter parameters unchanged")
                     engine.inspect_frozen()
                     torch.save(optimizer.state_dict(),stage/"optimizer.pt")
                     _json(stage/"metrics.json",dict(**vars(result), gradient_l2_per_hook=gradient_norms,
+                             loss_scale=cfg.get("loss_scale", 1.0),
                              adapter_max_abs_change=change, frozen_parameters_unchanged=True,
                              exact_zero_adapter_replay=(i==0),source_tasks=["lift","push"],
                              attempt_ids=[r.metadata["attempt_id"] for r in records],

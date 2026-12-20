@@ -20,3 +20,13 @@ unset PYTHONPATH PYTHONHOME VIRTUAL_ENV CONDA_PREFIX
 umask 077
 mkdir -p "$UV_CACHE_DIR" "$UV_PYTHON_INSTALL_DIR" "$UV_PYTHON_BIN_DIR" \
   "$XDG_CACHE_HOME" "$HF_HOME" "$TMPDIR" "$NNDL_ROOT/runs" "$NNDL_ROOT/logs"
+
+# Slurm also sources this file from older batch scripts before Apptainer starts.
+if [[ ${NNDL_IN_PRAXIS_IMAGE:-0} == 0 && ${1:-} == eval && -n ${SLURM_JOB_ID:-} ]]; then
+    if [[ -z ${SLURM_JOB_END_TIME:-} ]]; then
+        job_end=$(scontrol show job -o "$SLURM_JOB_ID" | sed -n 's/.* EndTime=\([^ ]*\).*/\1/p')
+        : "${job_end:?Slurm did not report a job end time.}"
+        SLURM_JOB_END_TIME=$(date -d "$job_end" +%s)
+    fi
+    export APPTAINERENV_SLURM_JOB_END_TIME="$SLURM_JOB_END_TIME"
+fi

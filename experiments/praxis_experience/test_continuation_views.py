@@ -1,0 +1,43 @@
+"""Test camera bookkeeping using deterministic images, then corrupt one result."""
+import numpy as np
+import pytest
+
+from continuation_views import simulate
+from partial_execution import history
+from test_partial_execution import setup
+import praxis_factorial as split
+
+
+def test_intervention_frames():
+    from praxis_sim.env import SimEnv
+    from praxis_sim.scripted import ScriptedPick
+    from praxis_sim.pose import wire_to_arrays
+    with SimEnv(setup("stack_three_blocks")) as env:
+        obs = env.reset(2200)
+        names = split.names_for(env)
+        body = [env.model.body(z).id for z in names]
+        model = ScriptedPick()
+        model.reset(env)
+        cmd = np.column_stack(wire_to_arrays(model.step(obs)))
+        q, v, p = [], [], []
+        for i in range(len(cmd)+1):
+            if i:
+                env.step(cmd[i-1, :12], float(cmd[i-1, 12]))
+            q.append(env.data.qpos.copy())
+            v.append(env.data.qvel.copy())
+            p.append(env.data.xpos[body].copy())
+        tape = dict(arm=cmd, pose=cmd[:, :12], grip=cmd[:, 12], prompt=env.prompt, qpos=np.stack(q),
+                    qvel=np.stack(v), object_xyz=np.stack(p), start=[0], length=np.array([21]), original_sha="source")
+        info = dict(scene=2200, passed=True, names=names, ticks=21, maximum_error=0.,
+                    digest="source", success=env.summary()["success"])
+        _, rows = history(env, tape, info)
+        test = dict(scene=2200, objects=names, **{k: np.stack([r[k] for r in rows]) for k in rows[0]})
+        def read(env, renderer):
+            u = np.full((2, 3, 3), env.tick_count)
+            return u, u+60
+        z = simulate(env, None, test, tape, 0, 0, read, np.stack)
+        np.testing.assert_array_equal(z["before"][:, 0, 0, 0], [0, 3, 9])
+        np.testing.assert_array_equal(z["after"][3, :, 0, 4, 0], [75, 81])
+        test["positions"][0, 2, 3, 0, 0] += 1.e-10
+        with pytest.raises(AssertionError):
+            simulate(env, None, test, tape, 0, 0, read, np.stack)

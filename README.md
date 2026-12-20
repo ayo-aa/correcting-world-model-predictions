@@ -6,6 +6,14 @@ We train a residual MLP inside frozen Praxis-1 on prediction–execution discrep
 
 The MLP changes the current future-video tokens before the shared encoder processes them. The frozen model then produces video and robot commands. During training, the simulator executes those exact commands and supplies the target object's projected positions. A frozen visual tracker supplies differentiable positions from the imagined video. Updating the MLP requires fresh collection at the new adapter revision because its generated commands can change.
 
+## Research update on December 20, 2026
+
+The [measurement tables](measurements/praxis/README.md) pair the two H100 runs across 88 initial scenes and separate video and action sampling across 18 tasks. The tables also trace each timing correction to its calibration movement and each grasp to its simulator commands.
+
+The H100 pilot updated a 3,072 → 64 → 3,072 residual MLP using 42 visible frames from a lift and a push. Its output layer starts at zero. The first step changed all 199,680 output weights and biases. The 196,672 input weights and biases stayed fixed, as expected from the zero output layer. The repeat used the original lift scene. Both grasps passed a scripted raise that began after the 21 Praxis commands. Testing transfer requires fresh scenes and held-out tasks.
+
+The [experience experiments](experiments/praxis_experience/README.md) separately test whether observations from a previous movement improve predictions for another task. They include direct delay estimation, a shared linear scorer, a nonlinear scorer and physical replay of command adjustments. These experiments measure short-horizon prediction and execution fidelity.
+
 ## Implementation status on December 9, 2026
 
 | Component | Implemented capability | Remaining evidence |
@@ -42,7 +50,7 @@ The initial schedule uses three source regimes and three initialization seeds. E
 
    ```sh
    export PRAXIS_SOURCE="$PWD/vendor/praxis-1-oss"
-   export PYTHONPATH="$PRAXIS_SOURCE:$PRAXIS_SOURCE/packages/praxis-sim/src:$PWD"
+   export PYTHONPATH="$PWD:$PRAXIS_SOURCE:$PRAXIS_SOURCE/packages/praxis-sim/src"
    export PRAXIS_SIM_CACHE="$PWD/.runtime/cpu-assets"
    python -c 'from praxis_sim.assets import ensure_assets; print(ensure_assets(download=True))'
    ```
@@ -83,6 +91,6 @@ The current worker schedules the trajectory-trained MLP and its paired frozen re
 
 ## Proposal and provenance
 
-The current proposal is in the shared [NNDL Project Proposal](https://www.overleaf.com/project/6af65ee962ce3cc32518becb), dated December 9, 2026. The [earlier proposal PDF](docs/proposal/proposal.pdf) and [LaTeX source](docs/proposal/proposal.tex) preserve the earlier candidate-selection study. The current primary experiment uses one generated video–command pair per attempt.
+The current proposal is in the shared NNDL Project Proposal, dated December 9, 2026. The [earlier proposal PDF](docs/proposal/proposal.pdf) and [LaTeX source](docs/proposal/proposal.tex) preserve the earlier candidate-selection study. The current primary experiment uses one generated video–command pair per attempt.
 
 World2Act supplies a close precedent for residual adaptation and held-out-task evaluation. Our study investigates projected object-position supervision from execution of the commands jointly generated with the predicted video. See the current proposal for the source-by-source comparison and the limits of the novelty claim.

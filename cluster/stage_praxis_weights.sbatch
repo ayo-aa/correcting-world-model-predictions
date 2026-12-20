@@ -8,7 +8,8 @@
 #SBATCH --time=02:00:00
 
 set -euo pipefail
-source /insomnia001/depts/edu/users/aa5886/nndl-world-models/source/cluster/environment.sh
+export NNDL_ROOT="${NNDL_ROOT:-${SLURM_SUBMIT_DIR:-$PWD}}"
+source "$NNDL_ROOT/source/cluster/environment.sh"
 hub_env="$NNDL_ROOT/envs/hub"
 if [[ ! -x "$hub_env/bin/hf" ]]; then
     "$NNDL_ROOT/envs/bin/uv" venv --python "$NNDL_ROOT/envs/bin/python3.12" "$hub_env"
