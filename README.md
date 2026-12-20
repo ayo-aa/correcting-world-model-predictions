@@ -48,7 +48,7 @@ The initial schedule uses three source regimes and three initialization seeds. E
 
    ```sh
    export PRAXIS_SOURCE="$PWD/vendor/praxis-1-oss"
-   export PYTHONPATH="$PRAXIS_SOURCE:$PRAXIS_SOURCE/packages/praxis-sim/src:$PWD"
+   export PYTHONPATH="$PWD:$PRAXIS_SOURCE:$PRAXIS_SOURCE/packages/praxis-sim/src"
    export PRAXIS_SIM_CACHE="$PWD/.runtime/cpu-assets"
    python -c 'from praxis_sim.assets import ensure_assets; print(ensure_assets(download=True))'
    ```
