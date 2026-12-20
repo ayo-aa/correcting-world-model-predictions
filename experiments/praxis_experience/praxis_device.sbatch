@@ -45,6 +45,11 @@ export HF_HOME="$scratch/huggingface" XDG_CACHE_HOME="$scratch/xdg"
 export TORCHINDUCTOR_CACHE_DIR="$scratch/inductor" TRITON_CACHE_DIR="$scratch/triton"
 export TORCH_EXTENSIONS_DIR="$scratch/extensions" CUDA_CACHE_PATH="$scratch/nv"
 export PYTORCH_ALLOC_CONF=expandable_segments:True
+if [[ -z ${SLURM_JOB_END_TIME:-} ]]; then
+    expect=$(scontrol show job -o "$SLURM_JOB_ID" | sed -n 's/.* EndTime=\([^ ]*\).*/\1/p')
+    export SLURM_JOB_END_TIME=$(date -d "${expect:?}" +%s)
+fi
+[[ "$SLURM_JOB_END_TIME" =~ ^[0-9]+$ ]]
 runtime="$NNDL_ROOT/envs/praxis-cu130"
 script="${1:?}"
 shift
