@@ -114,3 +114,35 @@ def test_writer_prefix_invariance():
     changed=enc.copy();changed[:,12:]=100
     np.testing.assert_array_equal(bd.distance_store(enc,np.eye(14),.8)[1][:,:12],head[1])
     np.testing.assert_array_equal(bd.distance_store(changed,np.eye(14),.8)[1][:,:12],head[1])
+
+
+def test_saved_full_panel_scalar_integration():
+    """Opt-in integration reads frozen sensor-based artifacts and no task outcomes."""
+    import os,json
+    from pathlib import Path
+    if not os.environ.get('PRAXIS_DISTANCE_BASE'):
+        pytest.skip('Set PRAXIS_DISTANCE_BASE for frozen-artifact integration.')
+    base=Path(os.environ['PRAXIS_DISTANCE_BASE']);folder=base/'bounded-distance-v1'
+    config=json.loads((folder/'calibration.json').read_text())
+    report=json.loads((folder/'complete.json').read_text())
+    assert bd.sha(folder/'calibration.json')==report['calibration']
+    assert config['fit_arms']==[0,256] and config['threshold_arms']==[256,512]
+    with np.load(base/'bounded-keys-v2/archive.npz') as f:encoded=f['values']
+    for name in bd.NAMES:
+        p=np.array(config['metrics'][name]['precision']);cut=config['metrics'][name]['threshold']
+        assert bd.sha(folder/(name+'.npz'))==report['stores'][name]['sha']
+        with np.load(folder/(name+'.npz')) as f:values,counts,times,merged=(f[k] for k in ('values','count','times','merges'))
+        for row,history in enumerate(encoded):
+            states=[]
+            for tick,new in enumerate(history):
+                dist=[(v-new).ravel()@p@(v-new).ravel()/14 for _,_,v in states]
+                near=int(np.argmin(dist)) if states else None
+                merge=near is not None and dist[near]<=cut
+                assert bool(merged[row,tick])==merge
+                if merge:states[near]=(states[near][0]+1,tick,new)
+                elif len(states)<8:states.append((1,tick,new))
+                else:
+                    pick=min(range(8),key=lambda k:(states[k][0],states[k][1],k));states[pick]=(1,tick,new)
+            assert counts[row,:len(states)].tolist()==[s[0] for s in states]
+            assert times[row,:len(states)].tolist()==[s[1] for s in states]
+            np.testing.assert_array_equal(values[row,:len(states)],[s[2] for s in states])
