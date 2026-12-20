@@ -8,7 +8,9 @@ The MLP changes the current future-video tokens before the shared encoder proces
 
 ## Research update on December 20, 2026
 
-The H100 pilot completed one update of the internal video adapter using 42 visible frames from two source executions. A matched repeat on the training scene changed both the predicted video and the commands. Both executions passed the simulator’s lift check, which includes a scripted continuation. Held-out evaluation is still required.
+The [measurement tables](measurements/praxis/README.md) pair the two H100 runs across 88 initial scenes and separate video and action sampling across 18 tasks. The tables also trace each timing correction to its calibration movement and each grasp to its simulator commands.
+
+The H100 pilot updated a 3,072 → 64 → 3,072 residual MLP using 42 visible frames from a lift and a push. Its output layer starts at zero. The first step changed all 199,680 output weights and biases. The 196,672 input weights and biases stayed fixed, as expected from the zero output layer. The repeat used the original lift scene. Both grasps passed a scripted raise that began after the 21 Praxis commands. Testing transfer requires fresh scenes and held-out tasks.
 
 The [experience experiments](experiments/praxis_experience/README.md) separately test whether observations from a previous movement improve predictions for another task. They include direct delay estimation, a shared linear scorer, a nonlinear scorer and physical replay of command adjustments. These experiments measure short-horizon prediction and execution fidelity.
 

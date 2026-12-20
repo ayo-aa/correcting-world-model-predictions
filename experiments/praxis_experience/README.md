@@ -12,7 +12,9 @@ python -m pip install -e '.[experience]'
 python -m pytest tests experiments/praxis_experience -q
 ```
 
-The simulator tests use `PRAXIS_SIM_CACHE` for the verified robot assets. Some integration tests read saved recordings from `PRAXIS_EXPERIENCE_INPUT` or `PRAXIS_RECORDINGS`. Pytest lists skipped checks when a required fixture is unavailable. Keep private recordings and weights under the ignored `runs/` directory.
+For a complete replay, set `PRAXIS_EXPERIENCE_INPUT` to the capture directory containing `settings.json`. Set `PRAXIS_RECORDINGS` to the archive root with the experiment subdirectories. Keep `PRAXIS_SIM_CACHE` set to the verified robot assets. Include the local repository root first in `PYTHONPATH` so that Python resolves the local scripts when the upstream checkout is present. Pytest reports the missing inputs for skipped checks. Keep private recordings and weights under the ignored `runs/` directory.
+
+The [measurement tables](../../measurements/praxis/README.md) include results for each saved decision and instructions for regenerating the six tables from recordings.
 
 ## Reproduce the timing comparison
 
