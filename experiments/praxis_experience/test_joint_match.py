@@ -32,8 +32,10 @@ def test_paired_labels(k):
     u[:,:,0,0]=np.arange(len(u))[:,None]
     p[:,:,:,0,0]=np.arange(len(u))[:,None,None]
     u[:,:,0,1]=np.arange(4)
-    p[:,:,:,0,1]=np.arange(4)[None,:,None]
-    x,z,w,target=mt.sample(jm.batch_data((u,y,p),"cpu"),2048,k,torch.Generator().manual_seed(20))
+    tasks=(np.arange(4)[None,:]+np.arange(len(u))[:,None])%6
+    u[:,:,0,1]=tasks
+    p[:,:,:,0,1]=tasks[:,:,None]
+    x,z,w,target=mt.sample(jm.batch_data((u,y,p,tasks),"cpu"),2048,k,torch.Generator().manual_seed(20))
     assert torch.equal(x[:,0,0]==w[:,0,0],target.bool())
     assert (x[:,0,1]!=w[:,0,1]).all() and .43<float(target.mean())<.57
     assert x.shape==z.shape==(2048,k+1,7)

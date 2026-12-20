@@ -66,12 +66,16 @@ def preprocess(base,split):
         a=y.copy()
         a[:,:,1:]+=rng.normal(0.,jm.NOISE,size=a[:,:,1:].shape)
         keys.append(jm.infer(encoders,u,a))
-    return u,y,np.stack(keys,2)
+    tasks=np.full(u.shape[:2],-1,dtype=int)
+    for record,indices in corpus.plan(base/"runs",split)[1]:
+        tasks[tuple(indices.T)]=corpus.GROUPS["train"].index(record["task"])
+    require(np.all(tasks>=0) and all(len(set(r))==corpus.MOVES for r in tasks),"Missing task assignments")
+    return u,y,np.stack(keys,2),tasks
 
 
 def sample(data,n,k,gen):
     """Balanced independent and matched pairs. Neither identity enters the model."""
-    u,y,keys=data
+    u,y,keys,tasks=data
     count,moves,_,_=u.shape
     def uniform(high):
         return torch.randint(high,(n,),device=u.device,generator=gen)
@@ -80,7 +84,10 @@ def sample(data,n,k,gen):
     other=(ids+1+uniform(count-1))%count
     index=torch.where(truth.bool(),ids,other)
     i=uniform(moves)
-    j=(i+1+uniform(moves-1))%moves
+    # For both labels draw uniformly over support movements on a different task.
+    valid=tasks[index]!=tasks[ids,i,None]
+    weights=torch.rand((n,moves),device=u.device,generator=gen)
+    j=weights.masked_fill(~valid,-1.).argmax(1)
     query=u[ids,i,:k+1]
     observed=y[ids,i,:k+1].clone()
     observed[:,1:]+=jm.NOISE*torch.randn((n,k,7),device=u.device,generator=gen)
@@ -138,7 +145,7 @@ def train(base,dest,device="cpu",steps=TRAIN_STEPS,batch=256,every=50,seeds=SEED
     require(steps>0 and batch>0 and every>0 and (device=="cpu" or torch.cuda.is_available()),
             "Invalid training request")
     dest.mkdir(exist_ok=False)
-    report=dict(format="joint-match-v1",versions={k:sha(HERE/k) for k in FILES},sources=sources(base),
+    report=dict(format="joint-match-v2",versions={k:sha(HERE/k) for k in FILES},sources=sources(base),
                 seeds=list(seeds),steps=steps,batch=batch,every=every,torch=str(torch.__version__),
                 device=torch.cuda.get_device_name(0) if device=="cuda" else "cpu",fits=[])
     train_set=jm.batch_data(preprocess(base,"train"),device)
@@ -156,7 +163,7 @@ def train(base,dest,device="cpu",steps=TRAIN_STEPS,batch=256,every=50,seeds=SEED
 
 def load(base,dest):
     report=json.loads((dest/"complete.json").read_text())
-    require(report["format"]=="joint-match-v1" and report["versions"]=={k:sha(HERE/k) for k in FILES}
+    require(report["format"]=="joint-match-v2" and report["versions"]=={k:sha(HERE/k) for k in FILES}
         and report["sources"]==sources(base) and report["steps"]==TRAIN_STEPS
         and report["every"]==50 and report["batch"]==256
         and [r["seed"] for r in report["fits"]]==list(SEEDS),"Wrong training run")
