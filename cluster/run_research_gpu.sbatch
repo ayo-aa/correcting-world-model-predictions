@@ -6,7 +6,7 @@ set -euo pipefail
 stage="${1:?Choose capture, check, collect, replay-record, train, pilot, or study.}"
 shift
 case "$stage" in capture|check|collect|replay-record|train|pilot|study) ;; *) echo "Choose capture, check, collect, replay-record, train, pilot, or study." >&2; exit 2 ;; esac
-export NNDL_ROOT="${NNDL_ROOT:-/insomnia001/depts/edu/users/aa5886/nndl-world-models}"
+export NNDL_ROOT="${NNDL_ROOT:-${SLURM_SUBMIT_DIR:-$PWD}}"
 source_dir="${NNDL_SOURCE:-$NNDL_ROOT/source}"
 source "$source_dir/cluster/environment.sh"
 : "${PRAXIS_SIM_CACHE:?The project environment must set the verified simulator asset cache.}"
