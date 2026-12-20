@@ -2,6 +2,7 @@
 
 import torch
 from torch import Tensor, nn
+from .gradient_trace import trace
 
 
 class ResidualCorrector(nn.Module):
@@ -25,6 +26,7 @@ class ResidualCorrector(nn.Module):
             raise ValueError("tokens, mask and adapter must share a device")
         selected = tokens[future_mask]
         delta = self.up(torch.nn.functional.gelu(self.down(selected.to(self.down.weight.dtype))))
+        trace("future_delta", delta)
         corrected = tokens.clone()
         corrected[future_mask] = selected + delta.to(tokens.dtype)
         return corrected
