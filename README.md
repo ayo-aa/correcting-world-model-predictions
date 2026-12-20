@@ -83,6 +83,6 @@ The current worker schedules the trajectory-trained MLP and its paired frozen re
 
 ## Proposal and provenance
 
-The current proposal is in the shared [NNDL Project Proposal](https://www.overleaf.com/project/6af65ee962ce3cc32518becb), dated December 9, 2026. The [earlier proposal PDF](docs/proposal/proposal.pdf) and [LaTeX source](docs/proposal/proposal.tex) preserve the earlier candidate-selection study. The current primary experiment uses one generated video–command pair per attempt.
+The current proposal is in the shared NNDL Project Proposal, dated December 9, 2026. The [earlier proposal PDF](docs/proposal/proposal.pdf) and [LaTeX source](docs/proposal/proposal.tex) preserve the earlier candidate-selection study. The current primary experiment uses one generated video–command pair per attempt.
 
 World2Act supplies a close precedent for residual adaptation and held-out-task evaluation. Our study investigates projected object-position supervision from execution of the commands jointly generated with the predicted video. See the current proposal for the source-by-source comparison and the limits of the novelty claim.
