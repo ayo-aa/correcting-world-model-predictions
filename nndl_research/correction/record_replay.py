@@ -175,9 +175,12 @@ class NativeRecordReplay:
             anchor=anchor, cleans=[], proprio_all=_tensor(record, "sampling_proprio_all"),
             seed=m["sampling_seed"], settings=sampler,
         )
+        from .gradient_trace import trace
+        trace("sampled_latent", latent)
         _equal(latent, _tensor(record, "replay_expected_latent"), "video latent")
         _equal(action, _tensor(record, "replay_expected_action"), "sampled action")
         rgb = decode_native_rgb(self.vae, latent, [], action_rows=n, commands=n)
+        trace("decoded_rgb", rgb)
         h, w = m["image_hw"]
         if rgb.shape != (n, 3, h, 2 * w):
             raise ValueError("native decoder returned an unexpected two-camera canvas")
@@ -204,6 +207,8 @@ class NativeRecordReplay:
         before = torch.as_tensor(record.arrays["history_exterior_rgb"][-1], device=device).permute(2, 0, 1).float() / 255
         query = torch.as_tensor(record.arrays["query_xy_px"], device=device, dtype=torch.float32)
         positions = self.tracker(before, result.exterior, query)
+        from .gradient_trace import trace
+        trace("tracker_xy", positions)
         if (positions.shape != (result.exterior.shape[0], 2) or not positions.requires_grad
                 or not torch.isfinite(positions).all()):
             raise ValueError("tracker must return differentiable [native rows,2] coordinates")

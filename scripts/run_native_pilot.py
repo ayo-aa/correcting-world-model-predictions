@@ -19,6 +19,9 @@ def main():
         p.add_argument("--"+key,type=Path)
     p.add_argument("--updates",type=int,default=4)
     p.add_argument("--seed",type=int,default=0)
+    p.add_argument("--loss-scale", type=float, default=1.0)
+    p.add_argument("--rgb-control", action="store_true",
+                   help="Try a separately labelled RGB loss only after an exactly zero trajectory gradient")
     p.add_argument("--width",type=int,default=64)
     p.add_argument("--lr",type=float,default=0.001)
     p.add_argument("--forecast-phase",choices=["pre","post"],default="pre")
@@ -35,6 +38,10 @@ def main():
         cfg={("vae_weights" if k=="vae" else k):str(getattr(args,k).resolve()) for k in keys}
         cfg.update(updates=args.updates,seed=args.seed,width=args.width,lr=args.lr,
                    forecast_phase=args.forecast_phase,overrides=args.set)
+        if args.rgb_control:
+            cfg["rgb_control"] = True
+        if args.loss_scale != 1.0:
+            cfg["loss_scale"] = args.loss_scale
     deadline=float("inf")
     if os.getenv("SLURM_JOB_END_TIME"):
         deadline=float(os.environ["SLURM_JOB_END_TIME"])
