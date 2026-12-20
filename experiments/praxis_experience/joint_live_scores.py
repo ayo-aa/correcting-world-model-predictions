@@ -1,4 +1,4 @@
-"""Score the prespecified CPU closed-loop trial after every replay audit passes.
+"""Score one closed-loop device series after all eighteen replay audits pass.
 
 A layout receives one motor configuration and all paired methods. The primary
 estimand weights each of 108 assigned altered layouts equally. Resampling whole
@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -27,10 +28,84 @@ FAMILY = ("ordinary",) + ("offset",)*6 + ("damping",)*6 + ("both",)*12
 ENDPOINTS = ("success", "confirmed", "continuous")
 SEED, REPS, SHARDS = 100291, 20000, 18
 require, same = audit.require, audit.same
+BACKENDS = {"cpu": ("jl-cpu", "CPU"), "a6000": ("jl-a6", "NVIDIA RTX A6000")}
+GIB = 1024**3
+BANK_BYTES = 3_019_898_880
+LAYERS = tuple(f"backbone.decoder.core.blocks.{i}.ffn" for i in range(1, 6))
+A6_SCHEDULE = "c5f00fae20dc386152e5932931a39ab9199e0f2409e310ecb504ac664d109ec2"
+# The independent single-card qualification and earlier A6000 collector agree on these values.
+A6_REFERENCE = "praxis-device-14538243/single.json"
+A6_REFERENCE_SHA = "df93c39fd75d3203a21a442261eaae938ee01385985822cbe1318a4c6d4a27f3"
+A6_LOADER = "a632be2fa91b4e9589248d51bda81c1584e42279724642a0379c261a675fad0a"
+A6_AUDIT = "7634cbd70157c72998f95d321d3a2adc535dbf8b6de74a93b9efb113c336d10a"
+A6_PROGRAMS = {
+    "joint_live.py": "a73e89069641d00317c0951b5485aef2a42c6b41c3043d480a428672a1f99f69",
+    "single_device.py": "00cfc257e3bc88ef6776393c1be7906fa9bcc6ea7f1216fad68dcabaefcd6a7f",
+    "pair_device.py": "1b13e69c7b9736b4ec63149612e8217c768fd01f2bc3a11f1292059c98a30efe",
+    "sequential_weights.py": "6334543efb0a387497b06c8ca02d47c826e399e216878d970aaf423549489efe",
+    "praxis_device.py": "ab8d4f6a09bbfc110f2baad04490b26a71fa80a3e424971e0b054929e06ce92b",
+}
 
 
 def read(path):
     return json.loads(path.read_text())
+
+
+def _backend(backend):
+    require(backend in BACKENDS, "Choose one device series.")
+    return BACKENDS[backend]
+
+
+def _device_report(data, versions):
+    """Check one single-device report and infer native calls from the two decoder passes."""
+    h = data["hardware"]
+    require(h["name"] == BACKENDS["a6000"][1] and h["capability"] == [8, 6]
+            and h["torch"] == versions["torch"] == "2.13.0+cu130" and h["cuda"] == versions["cuda"] == "13.0"
+            and 0. <= h["grouped_error"] < .02 and 44*GIB <= h["free"] <= h["memory"] <= 48*GIB
+            and h["host"]["limit"] >= 23*GIB and h["host"]["available"] >= 21*GIB,
+            "The A6000 device or runtime differs from qualification.")
+    require(data["pinned"] is True and data["loader"] == A6_LOADER
+            and data["shards"] == 17 and data["tensors"] == 567 and data["checkpoint_bytes"] == 54_404_746_968
+            and data["slot_bytes"] == BANK_BYTES and data["host_bytes"] == 5*BANK_BYTES
+            and data["text"]["text_parameter_bytes"] == 4_426_483_328 and 1 <= data["text"]["embeddings"] <= 8
+            and 3*GIB <= data["free_after_load"] <= h["memory"] and 0 < data["peak_allocated"] <= h["memory"],
+            "Unexpected A6000 checkpoint or BF16 placement.")
+    traffic = data["traffic"]
+    layers = traffic["layers"]
+    require(set(layers) == set(LAYERS) and len(set(layers.values())) == 1
+            and all(type(v) is int and v >= 0 and v % 2 == 0 for v in layers.values())
+            and traffic["calls"] == sum(layers.values()) and traffic["bytes"] == BANK_BYTES*traffic["calls"],
+            "Incomplete A6000 decoder traffic.")
+    seconds, speed = traffic["copy_seconds"], traffic["gib_per_second"]
+    require((traffic["calls"] == 0 and seconds == 0. and speed is None)
+            or (traffic["calls"] > 0 and math.isfinite(seconds) and seconds > 0.
+                and math.isclose(speed, traffic["bytes"]/GIB/seconds, rel_tol=1.e-9)),
+            "Inconsistent A6000 copy timing.")
+    return layers[LAYERS[0]] // 2
+
+
+def _device_reports(case, plan, rows):
+    """A resumed part may have several GPU reports, including jobs with a partial first branch."""
+    reports = {}
+    for path in sorted(case.glob("device-*.json")):
+        job = path.stem.removeprefix("device-")
+        require(job.isdecimal() and not path.is_symlink() and path.is_file(), "Invalid device report path.")
+        digest = sha(path)
+        try:
+            calls = _device_report(read(path), plan["versions"])
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"Incomplete A6000 report {path.name}.") from exc
+        require(sha(path) == digest, "Device report changed during validation.")
+        reports[job] = dict(file=path.name, sha=digest, native_calls=calls)
+    require(reports and all(r.get("job") in reports for r in rows), "Missing A6000 device report for a branch job.")
+    return reports
+
+
+def _traffic(reports, histories, sampled):
+    # A resumed partial branch can restore a cached sample before its first appearance in the final log.
+    require(sum(r["native_calls"] for r in reports.values()) == len(histories)
+            and all(reports[job]["native_calls"] >= count for job, count in sampled.items()),
+            "A6000 reports do not cover the unique native observation histories.")
 
 
 def design(raw):
@@ -68,9 +143,10 @@ def design(raw):
     return groups
 
 
-def check_part(case, replay, schedule, digest, part, expected):
+def check_part(case, replay, schedule, digest, part, expected, backend="cpu"):
     """Link every archived episode to a complete independent replay of its exact bytes."""
     import joint_live as live
+    _, platform = _backend(backend)
     plan = read(case/"plan.json")
     result = read(case/"complete.json")
     verified = read(replay/"complete.json")
@@ -81,16 +157,23 @@ def check_part(case, replay, schedule, digest, part, expected):
             and verified["protocol"] == result["protocol"] == protocol
             and plan["schedule"] == verified["schedule"] == digest
             and verified["program"] == sha(HERE/"audit_joint_live.py")
-            and plan["programs"] == live.programs("cpu"), "Collector or replay provenance changed.")
+            and plan["programs"] == live.programs(backend), "Collector or replay provenance changed.")
     require(plan["part"] == verified["part"] == part and plan["total"] == verified["total"] == SHARDS
             and plan["settings"] == verified["settings"] == SETTINGS_SHA
-            and plan["backend"] == result["backend"] == verified["backend"] == "cpu"
-            and plan["platform"] == result["platform"] == verified["platform"] == "CPU"
+            and plan["backend"] == result["backend"] == verified["backend"] == backend
+            and plan["platform"] == result["platform"] == verified["platform"] == platform
             and plan["observations"] is verified["observations"] is False
             and (plan["switch"], plan["window"], plan["extra"], plan["noise"]) == (21,12,15,.001)
             and plan["models"] == verified["models"] and verified["versions"]["vendor"] == audit.RELEASE
             and all(plan["versions"][k] == verified["versions"][k] for k in ("mujoco","numpy")),
-            "Incompatible CPU, camera or physics protocol.")
+            "Incompatible device, camera or physics protocol.")
+    if backend == "a6000":
+        norm = verified.get("normalization", "")
+        require(digest == A6_SCHEDULE and verified["program"] == A6_AUDIT
+                and all(plan["programs"].get(k) == v for k, v in A6_PROGRAMS.items())
+                and plan["threads"] == 1 and plan["render_threads"] is None
+                and isinstance(norm, str) and len(norm) == 64 and all(c in "0123456789abcdef" for c in norm),
+                "The A6000 schedule, loader, normalization or replay source changed.")
     rows = live.schedule(schedule, part, SHARDS)
     require(plan["rows"] == rows == expected and len({r["scene"] for r in rows}) == 7
             and len(rows) == verified["count"] == len(result["rows"]) == len(verified["rows"])
@@ -103,11 +186,14 @@ def check_part(case, replay, schedule, digest, part, expected):
     require(all(verified[k] == sum(r[k] for r in verified["rows"]) for k in ("calls","ticks","states")),
             "Incomplete state audit.")
     hashes = dict(part=part, protocol=protocol, manifest=verified["source"], audit=sha(replay/"complete.json"))
+    if backend == "a6000":
+        hashes["devices"] = _device_reports(case, plan, result["rows"])
     return plan, result["rows"], verified, hashes
 
 
-def extract(path, row, raw, checked, plan, protocol):
+def extract(path, row, raw, checked, plan, protocol, backend="cpu"):
     """Read the scored branch and reconstruct the labels directly from tick arrays."""
+    _, platform = _backend(backend)
     require(path.name == row["file"] and not path.is_symlink() and sha(path) == row["sha"],
             f"Archive changed at {path.name}.")
     with np.load(path, allow_pickle=False) as z:
@@ -115,9 +201,11 @@ def extract(path, row, raw, checked, plan, protocol):
         d = {k:z[k] for k in z.files if k != "metadata"}
     require(all(m[k] == row[k] for k in ("index","scene","task","machine","method","seed","noise_seed","job"))
             and all(m[k] == raw[k] for k in ("scene","task","machine","method","seed","noise_seed"))
-            and m["protocol"] == protocol and m["platform"] == "CPU" and m["noise"] == .001
+            and m["protocol"] == protocol and m["platform"] == platform == plan["platform"] and m["noise"] == .001
             and not m["observation_keys"] and row["calls"] == len(d["steps"])
             and checked["ticks"] == m["stop"]+15, "Inconsistent branch metadata.")
+    if backend == "a6000":
+        require(m["renderer"].split("/", 1)[0] == platform, "The saved renderer differs from the A6000 device.")
     start = audit._commands(m,d)
     audit._history(d)
     same(d["truth"], plan["machines"][row["machine"]], "assigned machine")
@@ -198,11 +286,17 @@ def paired_group(by_method, raw):
                 replans={m:divergence(by_method["gru"][1],v[1]) for m,v in by_method.items() if m != "gru"})
 
 
-def load(base, schedule):
+def load(base, schedule, backend="cpu"):
     import joint_schedule
     import joint_live
     from joint_probes import machines
+    stem, platform = _backend(backend)
     digest = sha(schedule)
+    if backend == "a6000":
+        require(digest == A6_SCHEDULE, "Incorrect A6000 schedule.")
+        reference = base/"runs"/A6_REFERENCE
+        if reference.exists():
+            require(sha(reference) == A6_REFERENCE_SHA, "The archived single-device qualification changed.")
     seal = joint_schedule.verify(base,schedule)
     require(seal["format"] == "joint-cpu-plan-v1" and seal["parts"] == SHARDS, "Unexpected design.")
     raw = seal["rows"]
@@ -213,38 +307,60 @@ def load(base, schedule):
     manifests, parts = [], []
     signature = None
     for part in range(SHARDS):
-        case = base/"runs"/f"jl-cpu-{part}-v1"
+        case = base/"runs"/f"{stem}-{part}-v1"
         replay = case.with_name(case.name+"-audit")
+        require(not case.is_symlink() and not replay.is_symlink(), "Use distinct collection and audit directories.")
         expected = [r for r in expanded if order[r["scene"]] % SHARDS == part]
-        plan, rows, verified, hashes = check_part(case,replay,schedule,digest,part,expected)
+        plan, rows, verified, hashes = check_part(case,replay,schedule,digest,part,expected,backend)
         require(len(rows) == 26 and plan["models"] == seal["models"], "Unexpected methods or model digest.")
         current = (plan["versions"],plan["programs"],plan["threads"],plan["render_threads"],
                    plan["machines"],verified["normalization"],verified["versions"])
         if signature is None:
             signature = current
-        require(signature == current, "CPU acquisition or replay versions differ across parts.")
+        require(signature == current, "Acquisition or replay versions differ across parts.")
         # NumPy on ARM and x86 can differ at the last bit of a uniform draw.
         np.testing.assert_allclose(plan["machines"], machines("test"), atol=2e-18, rtol=0.)
         manifests.append(hashes)
         parts.append((case,plan,rows,verified,hashes))
+    if backend == "a6000":
+        config = base/"models/praxis-1-droid/config.json"
+        require(not config.exists() or sha(config) == signature[5], "The single-arm normalization changed.")
     # All 18 manifests must be complete before reading any branch.
     records = []
     for case,plan,rows,verified,hashes in parts:
         grouped = defaultdict(list)
+        histories, sampled = set(), Counter()
         for r,checked in zip(rows,verified["rows"],strict=True):
             grouped[r["scene"]].append((r,checked))
         for scene,batch in grouped.items():
-            pack = {r["method"]:extract(case/r["file"],r,raw[r["index"]],checked,plan,hashes["protocol"])
+            pack = {r["method"]:extract(case/r["file"],r,raw[r["index"]],checked,plan,hashes["protocol"],backend)
                     for r,checked in batch}
             require(pack.keys() == groups[scene].keys(), "Incomplete comparison.")
+            if backend == "a6000":
+                for r, _ in batch:
+                    d = pack[r["method"]][1]
+                    for prefix, cached in zip(d["prefix"], d["timing"][:, 2], strict=True):
+                        key = scene, str(prefix)
+                        if not cached:
+                            require(key not in histories, "Repeated native execution of a cached sample.")
+                            sampled[r["job"]] += 1
+                        histories.add(key)
             records.append(paired_group(pack,groups[scene]["gru"]))
             del pack
+        if backend == "a6000":
+            _traffic(hashes["devices"], histories, sampled)
+            require(all(sha(case/r["file"]) == r["sha"] for r in hashes["devices"].values()),
+                    "A6000 device report changed while scoring.")
     require(sorted(r["scene"] for r in records) == sorted(groups) and sha(schedule) == digest,
             "Incomplete design or changed schedule.")
-    return sorted(records, key=lambda r:r["scene"]), dict(
+    provenance = dict(backend=backend, platform=platform,
         parts=manifests, schedule=digest, source=seal["source"], mixture=seal["mixture"], models=seal["models"],
         schedule_program=seal["program"], audit_program=sha(HERE/"audit_joint_live.py"),
         collector=signature[1], versions=signature[0], normalization=signature[5], episodes=len(raw))
+    if backend == "a6000":
+        provenance.update(qualification=A6_REFERENCE_SHA, checkpoint_loader=A6_LOADER,
+                          native_calls=sum(d["native_calls"] for m in manifests for d in m["devices"].values()))
+    return sorted(records, key=lambda r:r["scene"]), provenance
 
 
 def weights(rows, repetitions, seed=SEED):
@@ -386,9 +502,9 @@ def analyze(records, repetitions=REPS):
                 ])
 
 
-def run(base, schedule, output):
+def run(base, schedule, output, backend="cpu"):
     require(not output.exists(), "Choose a new analysis directory.")
-    records, provenance = load(base,schedule)
+    records, provenance = load(base,schedule,backend)
     report = dict(format="joint-live-scores-v1", program=sha(Path(__file__)), provenance=provenance,
                   **analyze(records))
     encoded = json.dumps(report, indent=2, sort_keys=True, allow_nan=False)
@@ -402,4 +518,5 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for key in ("base","schedule","output"):
         cli.add_argument(key, type=Path)
+    cli.add_argument("--backend", choices=BACKENDS, default="cpu")
     run(**vars(cli.parse_args()))
