@@ -2,6 +2,34 @@
 
 The native pilot updates a residual network inside the future-video branch. The timing experiments fit external predictors to recorded movements. Each approach has a separate training set, checkpoint, and evaluation.
 
+## Estimate the motor response and test correction
+
+The [paired motor measurements](../../measurements/praxis/motor/README.md) cover nine of Runway's simulated manipulation tasks. You can compute the results from the checked-in CSV files using NumPy. The [transfer protocol](JOINT_TRANSFER.md) describes how the recurrent observer learns from one movement to predict another under the same actuator response.
+
+1. Run `python experiments/praxis_experience/motor_measurements.py analyze measurements/praxis/motor` from the repository root.
+2. Compare the success rates for `learned` and `original` under `exact`. Each method receives the same 3,888 combinations of motor setting, layout and recorded plan.
+3. To measure the value of memory, compare `learned_fixed` with `replaced_fixed`, then compare `learned` with `replaced`. The latter pair updates its motor estimates after twelve observations.
+4. Check the ordinary arm separately. Each of the 648 ordinary queries runs with both possible histories.
+
+With the first estimate held fixed, correct prior experience adds 119 completions over the replacement history. With the update, the difference falls to three. A controller that estimates the motor response from the current movement alone completes 2,451 trials after the update. The [memory protocol](BOUNDED_RECALL.md) details the matched histories, replacement logic and paired statistical analysis.
+
+The source recordings come from the frozen policy under ordinary mechanics. We score each altered trajectory at the end of that recording. Of 294 net additional completions, 288 occur on recordings where Praxis originally succeeded. On unchanged arms the controller loses 62 net completions across 1,296 branches. The [camera study](JOINT_REPLAN.md) separately evaluates how observations of the changed trajectory affect subsequent Praxis decisions.
+
+### Independent checks with the private archive
+
+Each script reads the original recordings and saved models from an archive root. The public CSV analysis above runs independently of these inputs.
+
+1. Set `ARCHIVE` to the directory containing the original `runs`, model fits and score files.
+2. Run the checks from the repository root.
+
+```sh
+python experiments/praxis_experience/audit_recall_independent.py "$ARCHIVE"
+python experiments/praxis_experience/verify_recall_behavior.py "$ARCHIVE"
+python experiments/praxis_experience/audit_bounded_scalar.py "$ARCHIVE"
+```
+
+The first two checks reconstruct the earlier recall study's forecasts and outcomes. The third reconstructs the 25,920 writes in the eight-slot study and checks both assignments of the practice history. Each check stops on a missing input or inconsistent measurement.
+
 ## Run the tests
 
 1. Follow the repository setup instructions for the pinned Praxis checkout and the CPU environment.

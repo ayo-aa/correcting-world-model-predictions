@@ -2,6 +2,16 @@
 
 Ayo Adetayo and Anh Nguyen · Columbia University · COMS W4776, Fall 2026
 
+## Motor correction on nine Runway tasks
+
+A change in a motor's response can spoil a motion that succeeds under ordinary conditions. We use a recurrent network to estimate the offset and damping of each joint from a previous movement. A controller adjusts the motor targets after inverse kinematics while the Praxis weights and recorded action plan stay fixed.
+
+On 108 layouts under altered mechanics, the controller completes 2,441 of 3,888 trials. The same plans with uncorrected commands complete 2,147. Correction turns 533 failures into successes and 239 successes into failures. The gain averages 7.56 percentage points across the nine tasks. A 95% bootstrap interval spans 4.47 to 10.75 points when we resample both the practice histories and target layouts.
+
+The [paired measurements and analysis](measurements/praxis/motor/README.md) reproduce these results with NumPy. The [experiment guide](experiments/praxis_experience/README.md) also describes the comparison with local calibration, the unchanged-arm control and the independent checks.
+
+## Earlier experiments on video prediction
+
 We train a residual MLP inside frozen Praxis-1 on prediction–execution discrepancies from lifting and pushing. We test whether that training improves forecasts and first-attempt completion on tasks held out from adapter development. Each attempt starts from a staged manipulation decision. The experiment includes lift-only, push-only and joint training, followed by fixed-checkpoint evaluation on lifting, pushing and drawer opening.
 
 The MLP changes the current future-video tokens before the shared encoder processes them. The frozen model then produces video and robot commands. During training, the simulator executes those exact commands and supplies the target object's projected positions. A frozen visual tracker supplies differentiable positions from the imagined video. Updating the MLP requires fresh collection at the new adapter revision because its generated commands can change.
