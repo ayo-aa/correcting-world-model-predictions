@@ -23,6 +23,8 @@ def read_episode(folder, task, scene, split, offset):
                 or not row["success_match"] or row["first_success"] != row["original_success_tick"]
                 or row["success"] != (row["first_success"] is not None)):
             raise ValueError(f"Replay differs from the original recording for {name}")
+        if not str(row["job"]).isdecimal() or not row["gpu"].strip():
+            raise ValueError(f"Missing job or device for {name}")
         calls, seeds = data["call"], data["seed"]
         if (len(calls) != row["eligible"] or not len(calls) or calls[0] != 0
                 or data["tick"][0] != 0 or np.any(np.diff(calls) <= 0)
@@ -42,6 +44,7 @@ def compare(original, repeat):
             if a["names"] != b["names"]:
                 raise ValueError(f"Object identities changed for {task}-{scene}")
             yield dict(task=task, scene=scene, split=split,
+                       first_job=a["job"], first_gpu=a["gpu"], repeat_job=b["job"], repeat_gpu=b["gpu"],
                        first_success=int(a["success"]), repeat_success=int(b["success"]),
                        first_ticks=a["ticks"], repeat_ticks=b["ticks"],
                        first_calls=a["calls"], repeat_calls=b["calls"])
