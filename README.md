@@ -6,6 +6,12 @@ We train a residual MLP inside frozen Praxis-1 on prediction–execution discrep
 
 The MLP changes the current future-video tokens before the shared encoder processes them. The frozen model then produces video and robot commands. During training, the simulator executes those exact commands and supplies the target object's projected positions. A frozen visual tracker supplies differentiable positions from the imagined video. Updating the MLP requires fresh collection at the new adapter revision because its generated commands can change.
 
+## Research update on December 20, 2026
+
+The H100 pilot completed one update of the internal video adapter using 42 visible frames from two source executions. A matched repeat on the training scene changed both the predicted video and the commands. Both executions passed the simulator’s lift check, which includes a scripted continuation. Held-out evaluation is still required.
+
+The [experience experiments](experiments/praxis_experience/README.md) separately test whether observations from a previous movement improve predictions for another task. They include direct delay estimation, a shared linear scorer, a nonlinear scorer and physical replay of command adjustments. These experiments measure short-horizon prediction and execution fidelity.
+
 ## Implementation status on December 9, 2026
 
 | Component | Implemented capability | Remaining evidence |
