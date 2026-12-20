@@ -82,11 +82,12 @@ def worker(args):
                 batch.append(cache[key])
             values.append(np.stack(batch))
     row=dict(scene=meta["scene"],task=meta["task"],source=sha(source),panel=sha(panel),
-             probe=target["sha"],file=source.name,trials=trials)
+             probe=target["sha"],trials=trials)
     file=folder/source.name
     with file.open("xb") as f:
         np.savez_compressed(f,**row,methods=methods,conditions=conditions,keys=KEYS,
                             values=np.stack(values),nominal=nominal)
+    row["file"]=file.name
     row["sha"]=sha(file)
     print(meta["scene"],trials,flush=True)
     return row
